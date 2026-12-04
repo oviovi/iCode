@@ -1,0 +1,348 @@
+# CD — the CNB port of .github/workflows/cd.yml: one button, one Release,
+# a Windows package and a Linux x86_64 package.
+#
+# CNB reads only the repository-root .cnb.yml, which includes this file; the
+# page button that fires it is declared in .cnb/web_trigger.yml (event
+# `web_trigger_build_release`, input `TAG`).
+#
+# Node choice decides the flavors:
+#
+# * Linux is built natively on the amd64 node, so it ships the "offline"
+#   flavor: scripts/build_offline_dist.sh fills a pinned CPython distribution
+#   with the wheel and every dependency, and the first run only unpacks it.
+# * CNB has no hosted Windows node and this repository has no self-hosted
+#   Windows runner, so the Windows launcher is cross-compiled with mingw-w64
+#   and ships the "pip" flavor: the embedded distribution installs the wheel's
+#   dependencies from PyPI on first run. The offline flavor would need a
+#   Windows interpreter to populate its site-packages.
+#
+# Every stage runs in its own container against the shared workspace, so
+# apt/rustup/uv state never survives a stage boundary: each stage installs the
+# toolchain it needs, and only dist/ (the wheel) and release/ (the assets) are
+# handed on. That is also why both flavors share one wheel build and each
+# stage builds its own PyApp tree.
+"**":
+  web_trigger_build_release:
+    - runner:
+        tags: cnb:arch:amd64
+        cpus: 8
+      env:
+        PYAPP_VERSION: "0.29.0"
+        # Both binaries ship the CPython version .python-version pins (the one
+        # CI tests on), built by this python-build-standalone release. Bump the
+        # two together, and with cd.yml / build.sh / build.ps1.
+        PYTHON_BUILD_STANDALONE_RELEASE: "20261026"
+        # The launcher links against musl (a static binary), but the embedded
+        # interpreter must be the glibc distribution: python-build-standalone's
+        # musl build is dynamically linked against its own loader and only runs
+        # on Alpine, and the +static variant cannot dlopen extension modules at
+        # all — which rules out cryptography, lxml, pydantic-core and friends.
+        LINUX_TARGET: x86_64-unknown-linux-musl
+        LINUX_DIST_TRIPLE: x86_64-unknown-linux-gnu
+        # Windows keeps the triples the GitHub CD uses: the mingw launcher with
+        # the msvc CPython distribution.
+        WINDOWS_TARGET: x86_64-pc-windows-gnu
+        WINDOWS_DIST_TRIPLE: x86_64-pc-windows-msvc
+      docker:
+        # Rust 1.90.0 satisfies PyApp 0.29's MSRV. Bumping PyApp may require a
+        # newer toolchain; bump this tag with it (cargo build fails loudly).
+        image: rust:1.90.0-bookworm
+      stages:
+        - name: build-linux-x86_64
+          script: |
+            #!/usr/bin/env bash
+            # POSIX syntax throughout: CNB may run a script with `sh`, so no
+            # `[[ ]]`, arrays or `pipefail`.
+            set -eu
+
+            step() { printf '\n==> %s\n' "$*"; }
+            die() { printf 'error: %s\n' "$*" >&2; exit 1; }
+
+            REPO_ROOT="$PWD"
+
+            step "Validate the release tag"
+            # Injected from the button's input; empty when the event is fired
+            # without one.
+            [ -n "${TAG:-}" ] || die "the build button must pass a version tag such as v0.38.0"
+            case "$TAG" in
+              v*) ;;
+              *) die "TAG must start with 'v', got '${TAG}'" ;;
+            esac
+            WANT_VERSION="${TAG#v}"
+
+            step "Install the build toolchain"
+            export DEBIAN_FRONTEND=noninteractive
+            apt-get update -qq
+            apt-get install -y -qq --no-install-recommends musl-tools zip file ca-certificates curl
+            rustup target add "$LINUX_TARGET"
+            # uv, the version .github/workflows/cd.yml pins through setup-uv.
+            curl -LsSf https://astral.sh/uv/0.13.7/install.sh | sh
+            export PATH="$HOME/.local/bin:$PATH"
+            uv --version
+            cargo --version
+
+            step "Fetch ripgrep for every platform the wheel serves"
+            ./scripts/fetch_rg.sh --all
+
+            step "Build the wheel"
+            uv build --wheel
+            WHEEL_PATH=$(ls dist/icode_tui-*.whl | head -1)
+            [ -f "$WHEEL_PATH" ] || die "uv build produced no wheel in dist/"
+            WHEEL_NAME=$(basename "$WHEEL_PATH")
+            WHEEL_VERSION="${WHEEL_NAME#icode_tui-}"
+            WHEEL_VERSION="${WHEEL_VERSION%%-*}"
+            printf '    %s\n' "$WHEEL_NAME"
+
+            step "Check the release tag names the wheel's version"
+            # The archive is published under the tag and carries the version in
+            # its name, so the two must agree before either happens.
+            [ "$WHEEL_VERSION" = "$WANT_VERSION" ] \
+              || die "this release builds ${TAG}, but the wheel's version is ${WHEEL_VERSION}: release the tag v${WHEEL_VERSION}"
+
+            step "Install and probe the wheel as a PyPI user would"
+            uv run --no-project --python 3.14.10 \
+              python scripts/check_wheel.py --all-ripgrep "$WHEEL_PATH"
+
+            step "Resolve the embedded CPython distribution"
+            PY_FULL=$(tr -d '[:space:]' < .python-version)
+            printf '%s' "$PY_FULL" | grep -Eq '^3\.[0-9]+\.[0-9]+$' \
+              || die ".python-version must pin a full CPython version, got '${PY_FULL}'"
+            PY_MINOR="${PY_FULL%.*}"
+            DIST_URL="https://github.com/astral-sh/python-build-standalone/releases/download/${PYTHON_BUILD_STANDALONE_RELEASE}/cpython-${PY_FULL}+${PYTHON_BUILD_STANDALONE_RELEASE}-${LINUX_DIST_TRIPLE}-install_only_stripped.tar.gz"
+            printf '    %s\n' "$DIST_URL"
+
+            step "Prepare the PyApp source"
+            rm -rf "$REPO_ROOT/build/pyapp-linux"
+            mkdir -p "$REPO_ROOT/build/pyapp-linux"
+            curl -fsSL "https://github.com/ofek/pyapp/releases/download/v${PYAPP_VERSION}/source.tar.gz" \
+              | tar xz -C "$REPO_ROOT/build/pyapp-linux"
+            PYAPP_DIR="$REPO_ROOT/build/pyapp-linux/pyapp-v${PYAPP_VERSION}"
+            [ -f "$PYAPP_DIR/Cargo.toml" ] \
+              || die "PyApp v${PYAPP_VERSION} did not unpack into ${PYAPP_DIR}"
+            cp "$WHEEL_PATH" "$PYAPP_DIR/$WHEEL_NAME"
+
+            step "Patch PyApp"
+            scripts/cnb/patch_pyapp.sh "$PYAPP_DIR"
+
+            step "Build the offline distribution"
+            # The distribution carries the wheel plus every locked dependency
+            # and enforces the glibc floor itself (2.17 by default; any ELF
+            # object above it fails here instead of on a user's machine).
+            OFFLINE_ARCHIVE="$PYAPP_DIR/chrys-offline-dist.tar.gz"
+            "$REPO_ROOT/scripts/build_offline_dist.sh" \
+              --dist-url "$DIST_URL" \
+              --wheel "$PYAPP_DIR/$WHEEL_NAME" \
+              --output "$OFFLINE_ARCHIVE"
+
+            step "Cross-compile the Linux launcher"
+            # A subshell, so these PYAPP_* exports cannot leak into the Windows
+            # build below: that one embeds its distribution through
+            # PYAPP_DISTRIBUTION_SOURCE, and setting a source alongside a path
+            # makes PyApp's build.rs panic.
+            (
+              cd "$PYAPP_DIR"
+              export PYAPP_PROJECT_NAME=chrys
+              export PYAPP_PROJECT_VERSION="$WHEEL_VERSION"
+              export PYAPP_PYTHON_VERSION="$PY_MINOR"
+              export PYAPP_EXEC_SPEC="chrys.app.cli.app:pyapp_main"
+              # iCode has its own upgrade and uninstall paths, so PyApp's `self`
+              # commands (update, remove, restore, ...) stay hidden: `none`
+              # names them with a random string nobody types.
+              export PYAPP_SELF_COMMAND=none
+              export PYAPP_PASS_LOCATION=true
+              # offline: embed the prepared archive as-is and reduce the first
+              # run to unpacking it.
+              export PYAPP_DISTRIBUTION_PATH="$(basename "$OFFLINE_ARCHIVE")"
+              export PYAPP_DISTRIBUTION_PATH_PREFIX=python
+              export PYAPP_SKIP_INSTALL=true
+              # FULL_ISOLATION runs the unpacked interpreter directly instead of
+              # building a virtualenv around it — the only mode where the
+              # bundled site-packages is the one actually used.
+              export PYAPP_FULL_ISOLATION=true
+              # Relative to PATH_PREFIX, which build.rs prepends for us.
+              export PYAPP_DISTRIBUTION_PYTHON_PATH="bin/python3"
+              export PYAPP_DISTRIBUTION_SITE_PACKAGES_PATH="lib/python${PY_MINOR}/site-packages"
+              cargo build --release --target "$LINUX_TARGET"
+            )
+
+            step "Package the Linux launcher"
+            LAUNCHER="$PYAPP_DIR/target/$LINUX_TARGET/release/pyapp"
+            [ -f "$LAUNCHER" ] || die "cargo did not produce ${LAUNCHER}"
+            file "$LAUNCHER"
+            file "$LAUNCHER" | grep -q 'ELF 64-bit' || die "not a 64-bit ELF executable: ${LAUNCHER}"
+            [ "$(stat -c%s "$LAUNCHER")" -gt 10485760 ] \
+              || die "${LAUNCHER} is too small to embed a CPython distribution"
+            STAGE_DIR=$(mktemp -d)
+            cp "$LAUNCHER" "$STAGE_DIR/icode"
+            chmod +x "$STAGE_DIR/icode"
+
+            step "Smoke test without network"
+            # Point every proxy at a closed port: anything that reaches for the
+            # network fails loudly instead of silently working on the builder.
+            # The first run unpacks the bundled distribution, so HOME is left
+            # alone between the two runs.
+            (
+              export HTTP_PROXY=http://127.0.0.1:1 HTTPS_PROXY=http://127.0.0.1:1
+              export ALL_PROXY=http://127.0.0.1:1 NO_PROXY=""
+              echo "--- first run (unpacks the bundled distribution) ---"
+              time "$STAGE_DIR/icode" --version
+              echo "--- warm run ---"
+              time "$STAGE_DIR/icode" --version
+              "$STAGE_DIR/icode" serve --help > /dev/null
+              "$STAGE_DIR/icode" acp --help > /dev/null
+            )
+
+            step "Package the release asset"
+            RELEASE_DIR="$REPO_ROOT/release"
+            rm -rf "$RELEASE_DIR"
+            mkdir -p "$RELEASE_DIR"
+            LINUX_ASSET="icode-linux-x86_64-v${WHEEL_VERSION}-offline.tar.gz"
+            tar -czf "$RELEASE_DIR/$LINUX_ASSET" -C "$STAGE_DIR" icode
+            rm -rf "$STAGE_DIR"
+            ls -l "$RELEASE_DIR"
+
+        - name: build-windows-x86_64
+          script: |
+            #!/usr/bin/env bash
+            # POSIX syntax throughout: CNB may run a script with `sh`, so no
+            # `[[ ]]`, arrays or `pipefail`.
+            set -eu
+
+            step() { printf '\n==> %s\n' "$*"; }
+            die() { printf 'error: %s\n' "$*" >&2; exit 1; }
+
+            REPO_ROOT="$PWD"
+
+            step "Validate the release tag"
+            [ -n "${TAG:-}" ] || die "the build button must pass a version tag such as v0.38.0"
+            case "$TAG" in
+              v*) ;;
+              *) die "TAG must start with 'v', got '${TAG}'" ;;
+            esac
+            WANT_VERSION="${TAG#v}"
+
+            step "Install the cross toolchain"
+            export DEBIAN_FRONTEND=noninteractive
+            apt-get update -qq
+            apt-get install -y -qq --no-install-recommends mingw-w64 zip file ca-certificates curl
+            # PyApp's build.rs embeds the Windows icon and version resource;
+            # mingw only ships windres under its target prefix, so expose the
+            # plain name build scripts look for.
+            if windres=$(command -v x86_64-w64-mingw32-windres); then
+              ln -sf "$windres" /usr/local/bin/windres
+            fi
+            rustup target add "$WINDOWS_TARGET"
+            cargo --version
+            x86_64-w64-mingw32-gcc --version | head -1
+
+            step "Reuse the wheel built by the Linux stage"
+            WHEEL_PATH=$(ls dist/icode_tui-*.whl | head -1)
+            [ -f "$WHEEL_PATH" ] || die "no wheel in dist/: the Linux stage must run first"
+            WHEEL_NAME=$(basename "$WHEEL_PATH")
+            WHEEL_VERSION="${WHEEL_NAME#icode_tui-}"
+            WHEEL_VERSION="${WHEEL_VERSION%%-*}"
+            [ "$WHEEL_VERSION" = "$WANT_VERSION" ] \
+              || die "this release builds ${TAG}, but the wheel's version is ${WHEEL_VERSION}"
+
+            step "Resolve the embedded CPython distribution"
+            PY_FULL=$(tr -d '[:space:]' < .python-version)
+            printf '%s' "$PY_FULL" | grep -Eq '^3\.[0-9]+\.[0-9]+$' \
+              || die ".python-version must pin a full CPython version, got '${PY_FULL}'"
+            PY_MINOR="${PY_FULL%.*}"
+            DIST_URL="https://github.com/astral-sh/python-build-standalone/releases/download/${PYTHON_BUILD_STANDALONE_RELEASE}/cpython-${PY_FULL}+${PYTHON_BUILD_STANDALONE_RELEASE}-${WINDOWS_DIST_TRIPLE}-install_only_stripped.tar.gz"
+            printf '    %s\n' "$DIST_URL"
+
+            step "Prepare the PyApp source"
+            rm -rf "$REPO_ROOT/build/pyapp-windows"
+            mkdir -p "$REPO_ROOT/build/pyapp-windows"
+            curl -fsSL "https://github.com/ofek/pyapp/releases/download/v${PYAPP_VERSION}/source.tar.gz" \
+              | tar xz -C "$REPO_ROOT/build/pyapp-windows"
+            PYAPP_DIR="$REPO_ROOT/build/pyapp-windows/pyapp-v${PYAPP_VERSION}"
+            [ -f "$PYAPP_DIR/Cargo.toml" ] \
+              || die "PyApp v${PYAPP_VERSION} did not unpack into ${PYAPP_DIR}"
+            cp "$WHEEL_PATH" "$PYAPP_DIR/$WHEEL_NAME"
+
+            step "Patch PyApp"
+            scripts/cnb/patch_pyapp.sh "$PYAPP_DIR"
+
+            step "Cross-compile the Windows launcher"
+            (
+              cd "$PYAPP_DIR"
+              export PYAPP_PROJECT_NAME=chrys
+              export PYAPP_PROJECT_VERSION="$WHEEL_VERSION"
+              export PYAPP_PYTHON_VERSION="$PY_MINOR"
+              export PYAPP_EXEC_SPEC="chrys.app.cli.app:pyapp_main"
+              export PYAPP_SELF_COMMAND=none
+              export PYAPP_PASS_LOCATION=true
+              # pip flavor: embed the pinned CPython distribution and the wheel,
+              # and let the first run install the wheel's dependencies from
+              # PyPI. The Linux offline exports above never reach this subshell.
+              export PYAPP_PROJECT_PATH="$WHEEL_NAME"
+              export PYAPP_PIP_ALLOW_CONFIG=true
+              export PYAPP_DISTRIBUTION_EMBED=true
+              export PYAPP_DISTRIBUTION_PIP_AVAILABLE=true
+              export PYAPP_DISTRIBUTION_SOURCE="$DIST_URL"
+              export PYAPP_FULL_ISOLATION=true
+              # cc picks the linker by target; name it so a missing mingw keeps
+              # failing with a readable message instead of a guessed toolchain.
+              export CARGO_TARGET_X86_64_PC_WINDOWS_GNU_LINKER=x86_64-w64-mingw32-gcc
+              cargo build --release --target "$WINDOWS_TARGET"
+            )
+
+            step "Package the Windows launcher"
+            EXE="$PYAPP_DIR/target/$WINDOWS_TARGET/release/pyapp.exe"
+            [ -f "$EXE" ] || die "cargo did not produce ${EXE}"
+            # Nothing here can run the launcher (no Windows), so packaging
+            # checks what it is instead: a 64-bit Windows executable large
+            # enough to carry the embedded interpreter.
+            file "$EXE"
+            file "$EXE" | grep -q 'PE32+' || die "not a 64-bit Windows executable: ${EXE}"
+            [ "$(stat -c%s "$EXE")" -gt 10485760 ] \
+              || die "${EXE} is too small to embed a CPython distribution"
+            RELEASE_DIR="$REPO_ROOT/release"
+            mkdir -p "$RELEASE_DIR"
+            ZIP_NAME="icode-windows-x86_64-v${WHEEL_VERSION}-pip.zip"
+            STAGE_DIR=$(mktemp -d)
+            cp "$EXE" "$STAGE_DIR/icode.exe"
+            ( cd "$STAGE_DIR" && zip -q -9 "$RELEASE_DIR/$ZIP_NAME" icode.exe )
+            rm -rf "$STAGE_DIR"
+            ls -l "$RELEASE_DIR"
+
+        - name: checksums
+          script: |
+            #!/usr/bin/env bash
+            set -eu
+
+            die() { printf 'error: %s\n' "$*" >&2; exit 1; }
+
+            cd release
+            # Both platform assets must be present: a release that silently
+            # shipped one of them is worse than a failed build. `ls` takes any
+            # number of matches; `[ -f ./*.tar.gz ]` would split them.
+            ls ./*.tar.gz > /dev/null 2>&1 || die "no Linux asset in release/"
+            ls ./*.zip > /dev/null 2>&1 || die "no Windows asset in release/"
+            sha256sum ./*.tar.gz ./*.zip > SHA256SUMS.txt
+            cat SHA256SUMS.txt
+
+        # Creates (or rebuilds) the Release for $TAG. `overlying` stays false,
+        # the default, which deletes a same-tag Release and creates it again:
+        # re-running the button for one tag therefore replaces the previous
+        # assets instead of stacking another copy next to them.
+        - name: publish-release
+          type: git:release
+          options:
+            tag: "${TAG}"
+            title: "${TAG}"
+            description: "Windows x86_64 (pip flavor, unzip and run icode.exe: the first run installs dependencies from PyPI) and Linux x86_64 (offline flavor, untar and run icode: no network needed)."
+
+        # Attachments require the Release to exist, so this must stay after
+        # `publish-release`. `settings` is the one place a web_trigger input can
+        # be interpolated for a plugin task (pipeline `env` is not passed on).
+        - name: upload-release-assets
+          image: cnbcool/attachments:latest
+          settings:
+            tag: "${TAG}"
+            attachments:
+              - "./release/*.tar.gz"
+              - "./release/*.zip"
+              - "./release/SHA256SUMS.txt"
