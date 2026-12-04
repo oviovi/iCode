@@ -1405,6 +1405,29 @@ async def test_create_client_glm_defaults_base_url_when_not_set(monkeypatch: pyt
     assert captured["default_base_url"] == "https://open.bigmodel.cn/api/paas/v4"
 
 
+async def test_create_client_custom_uses_custom_chat_completion_client() -> None:
+    """``provider: custom`` assembles the OpenAI-compatible client with max_tokens."""
+    from chrys.service.llm.chat_completions import CustomChatCompletionsClient
+
+    client = await create_client(
+        _profile(
+            provider="custom",
+            api_key="sk-fake",
+            base_url="https://gateway.example.com/v1",
+            model_id="my-model",
+        )
+    )
+
+    assert type(client.inner.inner) is CustomChatCompletionsClient
+    assert client.inner.inner.VARIANT.max_output_param == "max_tokens"
+
+
+async def test_create_client_custom_requires_base_url() -> None:
+    """A custom profile without an address must not fall back to api.openai.com."""
+    with pytest.raises(ValueError, match="has no default endpoint"):
+        await create_client(_profile(provider="custom", api_key="sk-fake", model_id="my-model"))
+
+
 async def test_create_client_deepseek_defaults_base_url_when_not_set(monkeypatch: pytest.MonkeyPatch) -> None:
     """A ``deepseek-openai`` profile with no base_url falls back to the public DeepSeek API.
 

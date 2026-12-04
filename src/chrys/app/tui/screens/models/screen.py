@@ -13,7 +13,6 @@ import re
 import uuid
 from collections.abc import Awaitable, Callable
 from functools import partial
-from pathlib import Path
 from typing import TYPE_CHECKING, ClassVar
 
 from rich.markup import escape
@@ -206,6 +205,14 @@ _PROVIDER_API_KEY = msg("tui.model_config.provider_api_key", fallback="{provider
 _LEAVE_BLANK_FOR_DEFAULT = msg(
     "tui.model_config.placeholder.leave_blank_for_default",
     fallback="Leave blank for default",
+)
+_BASE_URL_REQUIRED_PLACEHOLDER = msg(
+    "tui.model_config.placeholder.base_url_required",
+    fallback="Required, e.g. https://api.example.com/v1",
+)
+_BASE_URL_REQUIRED = msg(
+    "tui.model_config.validation.base_url_required",
+    fallback="Base URL is required for the Custom (OpenAI-compatible) provider.",
 )
 _DELETE_PROFILE_TITLE = msg("tui.model_config.confirm_delete.title", fallback="Delete Model Profile")
 _DELETE_PROFILE_MESSAGE = msg(
@@ -424,11 +431,21 @@ _PROTECTED_CHAT_OPTIONS_WARNING = msg(
 
 # ── Provider helpers ─────────────────────────────────────────────────
 
+_PROVIDER_OPENAI = msg("tui.model_config.provider.openai", fallback="OpenAI")
+_PROVIDER_ANTHROPIC = msg("tui.model_config.provider.anthropic", fallback="Anthropic")
+_PROVIDER_DEEPSEEK = msg("tui.model_config.provider.deepseek", fallback="DeepSeek (OpenAI)")
+_PROVIDER_GLM = msg("tui.model_config.provider.glm", fallback="GLM (OpenAI)")
+_PROVIDER_CUSTOM = msg(
+    "tui.model_config.provider.custom",
+    fallback="Custom (OpenAI-compatible)",
+)
+
 _PROVIDERS = [
-    ("OpenAI", "openai"),
-    ("Anthropic", "anthropic"),
-    ("DeepSeek (OpenAI)", "deepseek-openai"),
-    ("GLM (OpenAI)", "glm-openai"),
+    (_PROVIDER_OPENAI, "openai"),
+    (_PROVIDER_ANTHROPIC, "anthropic"),
+    (_PROVIDER_DEEPSEEK, "deepseek-openai"),
+    (_PROVIDER_GLM, "glm-openai"),
+    (_PROVIDER_CUSTOM, "custom"),
 ]
 _API_STYLE_CHAT_COMPLETIONS = msg(
     "tui.model_config.api_style.chat_completions",
@@ -440,11 +457,12 @@ _API_STYLES = [
     (_API_STYLE_RESPONSES, API_STYLE_RESPONSES),
 ]
 
-_PROVIDER_LABELS: dict[str, str] = {
-    "openai": "OpenAI",
-    "anthropic": "Anthropic",
-    "deepseek-openai": "DeepSeek (OpenAI)",
-    "glm-openai": "GLM (OpenAI)",
+_PROVIDER_LABELS: dict[str, MessageDef] = {
+    "openai": _PROVIDER_OPENAI,
+    "anthropic": _PROVIDER_ANTHROPIC,
+    "deepseek-openai": _PROVIDER_DEEPSEEK,
+    "glm-openai": _PROVIDER_GLM,
+    "custom": _PROVIDER_CUSTOM,
 }
 
 
@@ -869,7 +887,7 @@ class ModelConfigScreen(BaseDialog[str]):
                             f"[red]*[/red] {escape(render_str(localizer, _PROVIDER.bind()))}", classes="mc-label"
                         )
                         yield Select(
-                            _PROVIDERS,
+                            [(render_str(localizer, label.bind()), value) for label, value in _PROVIDERS],
                             value="openai",
                             id="mc-provider",
                             allow_blank=False,
@@ -1453,17 +1471,27 @@ class ModelConfigScreen(BaseDialog[str]):
 
     # ── Provider-dependent labels ────────────────────────────────────
 
+    def _provider_label(self, provider: str) -> str:
+        """Rendered display name for a provider id."""
+        reference = _PROVIDER_LABELS.get(provider)
+        return self._render_toast(reference.bind()) if reference is not None else provider.title()
+
     def _update_provider_labels(self, provider: str) -> None:
         """Refresh provider labels and the defaults shown by the form."""
-        prefix = _PROVIDER_LABELS.get(provider, provider.title())
+        prefix = self._provider_label(provider)
         self._refresh_model_heading_and_hint()
         self._refresh_url_label()
         self.query_one("#mc-key-label", Label).update(self._render_toast(_PROVIDER_API_KEY.bind(provider=prefix)))
 
         defaults = resolve_model_connection(ConnectionSnapshot(provider, ""))
-        self.query_one("#mc-base-url", Input).placeholder = defaults.base_url or self._render_toast(
-            _LEAVE_BLANK_FOR_DEFAULT.bind()
+        # The custom provider has no default endpoint, so its placeholder names
+        # the required field instead of promising a default that does not exist.
+        url_placeholder = (
+            self._render_toast(_BASE_URL_REQUIRED_PLACEHOLDER.bind())
+            if provider == "custom"
+            else defaults.base_url or self._render_toast(_LEAVE_BLANK_FOR_DEFAULT.bind())
         )
+        self.query_one("#mc-base-url", Input).placeholder = url_placeholder
         spec = PROVIDERS.get(provider)
         self.query_one("#mc-api-key", Input).placeholder = (
             self._render_toast(_API_KEY_FROM_ENV.bind(env=spec.api_key_env))
@@ -1482,7 +1510,7 @@ class ModelConfigScreen(BaseDialog[str]):
 
     def _refresh_model_heading_and_hint(self) -> None:
         provider = str(self.query_one("#mc-provider", Select).value)
-        prefix = _PROVIDER_LABELS.get(provider, provider.title())
+        prefix = self._provider_label(provider)
         label = Text.assemble(("*", "red"), " ", self._render_toast(_PROVIDER_MODEL.bind(provider=prefix)))
         update_static_in_place(self.query_one("#mc-model-label", Label), label)
         # Progress and results share the row under the model input; only progress is muted.
@@ -1536,7 +1564,7 @@ class ModelConfigScreen(BaseDialog[str]):
 
     def _refresh_url_label(self) -> None:
         provider = str(self.query_one("#mc-provider", Select).value)
-        prefix = _PROVIDER_LABELS.get(provider, provider.title())
+        prefix = self._provider_label(provider)
         update_static_in_place(
             self.query_one("#mc-url-label", Label), Text(self._render_toast(_PROVIDER_BASE_URL.bind(provider=prefix)))
         )
@@ -2305,7 +2333,7 @@ class ModelConfigScreen(BaseDialog[str]):
 
         provider = str(self.query_one("#mc-provider", Select).value)
         if provider not in {p[1] for p in _PROVIDERS}:
-            allowed = ", ".join(p[0] for p in _PROVIDERS)
+            allowed = ", ".join(self._render_toast(label.bind()) for label, _provider_id in _PROVIDERS)
             errors.append(self._render_toast(_PROVIDER_ALLOWED.bind(providers=allowed)))
 
         model = self.query_one("#mc-model", Input).value.strip()
@@ -2346,7 +2374,11 @@ class ModelConfigScreen(BaseDialog[str]):
             errors.append(self._render_toast(_MAX_OUTPUT_LESS_THAN_CONTEXT.bind()))
 
         base_url = self.query_one("#mc-base-url", Input).value.strip()
-        if base_url and not base_url.startswith(("http://", "https://")):
+        if not base_url and provider == "custom":
+            # No default endpoint exists for the custom provider: an empty
+            # address would otherwise silently reach api.openai.com.
+            errors.append(self._render_toast(_BASE_URL_REQUIRED.bind()))
+        elif base_url and not base_url.startswith(("http://", "https://")):
             errors.append(self._render_toast(_BASE_URL_SCHEME.bind()))
 
         # A pasted key with a stray non-ASCII character (emoji, CJK text,

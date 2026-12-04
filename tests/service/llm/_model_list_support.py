@@ -23,6 +23,11 @@ def clear_provider_env(monkeypatch: pytest.MonkeyPatch) -> None:
     """No provider address or key from the developer's shell: the tests set the ones they need."""
     for spec in PROVIDERS.values():
         for name in (spec.api_key_env, spec.base_url_env):
+            if not name:
+                # A provider can declare no environment fallback (e.g. the
+                # user-configured custom endpoint): there is nothing to clear,
+                # and an empty name makes ``os.environ`` raise OSError.
+                continue
             monkeypatch.setenv(name, "")
             monkeypatch.delenv(name)
 

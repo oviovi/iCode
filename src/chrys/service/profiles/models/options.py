@@ -57,7 +57,7 @@ PROMPT_CACHE_KEY_OPTION = "prompt_cache_key"
 # the defaults; neither is sent.
 THINKING_BLOCK_BINDING_OPTION = "thinking_block_binding"
 AUTO_INTERLEAVED_THINKING_OPTION = "auto_interleaved_thinking"
-_CHAT_COMPLETIONS_PROVIDERS = frozenset({"openai", "deepseek-openai", "glm-openai"})
+_CHAT_COMPLETIONS_PROVIDERS = frozenset({"openai", "deepseek-openai", "glm-openai", "custom"})
 
 PROTECTED_TOP_LEVEL_CHAT_OPTION_KEYS = frozenset(
     {

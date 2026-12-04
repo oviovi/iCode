@@ -137,5 +137,5 @@ def test_provider_ids_and_error_class_names_stay() -> None:
     from chrys.service.llm.openai_exceptions import OpenAIContentFilterException
     from chrys.service.profiles.models.schema import VALID_PROVIDERS
 
-    assert {"openai", "anthropic", "deepseek-openai", "glm-openai", "mock"} == VALID_PROVIDERS
+    assert {"openai", "anthropic", "deepseek-openai", "glm-openai", "custom", "mock"} == VALID_PROVIDERS
     assert OpenAIContentFilterException.__name__ == "OpenAIContentFilterException"

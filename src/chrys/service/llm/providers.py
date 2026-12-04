@@ -94,6 +94,23 @@ PROVIDERS: Final[dict[str, ProviderSpec]] = {
         # This OpenAI-compatible endpoint documents only the legacy spelling.
         chat_completions_max_output_param="max_tokens",
     ),
+    "custom": ProviderSpec(
+        label="Custom (OpenAI-compatible)",
+        sdk="openai",
+        # No environment fallback: the empty names keep this provider from
+        # reading another provider's credentials or endpoint.  Both are
+        # configured on the profile itself, and the base URL is required.
+        api_key_env="",
+        base_url_env="",
+        default_base_url="",
+        native_sdk=False,
+        # Chat Completions only: Responses is an OpenAI-specific dialect, and
+        # third-party gateways rarely implement it.
+        api_styles=frozenset({API_STYLE_CHAT_COMPLETIONS}),
+        # Widest compatibility: most gateways and local servers (vLLM, Ollama)
+        # accept only the legacy spelling.
+        chat_completions_max_output_param="max_tokens",
+    ),
 }
 
 # Built once at import; the Chat Completions classes bind their parameter from

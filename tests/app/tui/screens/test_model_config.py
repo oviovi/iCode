@@ -83,8 +83,15 @@ def test_provider_editor_tables_cover_every_provider() -> None:
     provider_ids = {provider_id for _label, provider_id in _PROVIDERS}
     assert provider_ids <= set(_PROVIDER_LABELS)
     assert provider_ids <= set(PROVIDERS)
-    assert _PROVIDER_LABELS["glm-openai"] == "GLM (OpenAI)"
+    assert format_message(_PROVIDER_LABELS["glm-openai"].bind()) == "GLM (OpenAI)"
     assert PROVIDERS["glm-openai"].default_base_url == "https://open.bigmodel.cn/api/paas/v4"
+    # The custom provider is the one endpoint users type themselves: no default
+    # address, no environment fallback, Chat Completions only, max_tokens cap.
+    assert PROVIDERS["custom"].default_base_url == ""
+    assert PROVIDERS["custom"].base_url_env == ""
+    assert PROVIDERS["custom"].api_styles == frozenset({"chat_completions"})
+    assert PROVIDERS["custom"].chat_completions_max_output_param == "max_tokens"
+    assert Localizer("zh-Hans").render(_PROVIDER_LABELS["custom"].bind()) == "第三方（OpenAI 兼容）"  # noqa: RUF001
 
 
 async def test_model_config_uses_default_token_limits() -> None:
@@ -1111,6 +1118,44 @@ async def test_model_config_new_profile_streams_and_an_unchecked_save_reopens_un
         reopened_checked = screen.query_one("#mc-stream", Checkbox).value
 
     assert reopened_checked is False
+
+
+async def test_custom_provider_requires_base_url_and_saves(tmp_path: Path) -> None:
+    """The third-party provider has no endpoint fallback: its address is required.
+
+    Selecting it hides the API Style choice (Chat Completions only), an empty
+    Base URL is a validation error, and a filled one is saved as
+    ``provider: custom``.
+    """
+    registry, profile = single_profile_registry()
+
+    async with open_model_config(registry, global_default_profile_id=profile.id) as (screen, _pilot):
+        screen.query_one("#mc-provider", Select).value = "custom"
+        screen._update_provider_labels("custom")
+        api_style = screen.query_one("#mc-api-style", Select)
+        base_url = screen.query_one("#mc-base-url", Input)
+
+        assert api_style.display is False
+        assert api_style.value == "chat_completions"
+
+        base_url.value = ""
+        assert any("Base URL is required" in error for error in screen._validate())
+
+        base_url.value = "https://gateway.example.com/v1"
+        assert screen._validate() == []
+        built = screen._build_profile_from_form()
+        assert built.provider == "custom"
+        assert built.api_style == "chat_completions"
+        assert built.base_url == "https://gateway.example.com/v1"
+
+        saved = await screen._save_only()
+
+    assert saved is not None
+    path = tmp_path / "models" / f"{saved.id}.yaml"
+    stored = yaml.safe_load(path.read_text(encoding="utf-8"))
+    assert stored["provider"] == "custom"
+    assert stored["base_url"] == "https://gateway.example.com/v1"
+    assert load_profile_from_yaml(path).api_style == "chat_completions"
 
 
 async def test_model_config_max_output_tokens_round_trip() -> None:

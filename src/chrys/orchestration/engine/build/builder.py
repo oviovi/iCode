@@ -150,7 +150,7 @@ def _runtime_api_style(provider: str, api_style: str) -> str:
     """Return the API style users should see for the active model transport."""
     if provider in ("openai", "deepseek-openai"):
         return api_style
-    if provider == "glm-openai":
+    if provider in ("glm-openai", "custom"):
         return API_STYLE_CHAT_COMPLETIONS
     return ""
 

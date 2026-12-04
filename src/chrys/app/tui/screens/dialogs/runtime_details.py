@@ -43,6 +43,7 @@ _PROVIDER_LABELS: dict[str, str] = {
     "anthropic": "Anthropic",
     "deepseek-openai": "DeepSeek (OpenAI)",
     "glm-openai": "GLM (OpenAI)",
+    "custom": "Custom (OpenAI-compatible)",
 }
 _CHAT_COMPLETIONS = msg(
     "tui.runtime_details.api_style.chat_completions",

@@ -62,4 +62,4 @@ def test_is_model_profile_selectable(overrides: dict[str, Any], expected: bool) 
 
 
 def test_valid_providers_match_client_factory_branches() -> None:
-    assert frozenset({"openai", "anthropic", "deepseek-openai", "glm-openai", "mock"}) == VALID_PROVIDERS
+    assert frozenset({"openai", "anthropic", "deepseek-openai", "glm-openai", "custom", "mock"}) == VALID_PROVIDERS

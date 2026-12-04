@@ -50,7 +50,7 @@ def _model_api_style_for_persistence(model_profile: ModelProfile | None) -> str 
         return None
     if model_profile.provider in ("openai", "deepseek-openai"):
         return model_profile.api_style
-    if model_profile.provider == "glm-openai":
+    if model_profile.provider in ("glm-openai", "custom"):
         return API_STYLE_CHAT_COMPLETIONS
     return ""
 

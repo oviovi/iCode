@@ -420,9 +420,10 @@ Call `_providers/models/list` on the wire when `initialize` advertises
 ```
 
 The request works before creating a session or saving a profile. The required
-`provider` is one of `openai`, `anthropic`, `deepseek-openai`, or `glm-openai`.
-A blank or omitted `baseUrl` uses the provider's configured address. A configured
-address containing only whitespace is invalid.
+`provider` is one of `openai`, `anthropic`, `deepseek-openai`, `glm-openai`, or
+`custom`. A blank or omitted `baseUrl` uses the provider's configured address. A
+configured address containing only whitespace is invalid. `custom` has no default
+or environment address, so `baseUrl` is required for it.
 Optional fields inside `connection` are `apiKey` (default empty),
 `httpHeaders` and `extraHeaders` (string-to-string objects, the latter overrides
 the former), `verifySsl` (true), `bypassProxy` (false), and `connectTimeout`

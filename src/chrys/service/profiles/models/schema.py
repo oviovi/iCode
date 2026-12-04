@@ -10,7 +10,7 @@ from typing import Literal
 API_STYLE_CHAT_COMPLETIONS = "chat_completions"
 API_STYLE_RESPONSES = "responses"
 VALID_API_STYLES = frozenset({API_STYLE_CHAT_COMPLETIONS, API_STYLE_RESPONSES})
-VALID_PROVIDERS = frozenset({"openai", "anthropic", "deepseek-openai", "glm-openai", "mock"})
+VALID_PROVIDERS = frozenset({"openai", "anthropic", "deepseek-openai", "glm-openai", "custom", "mock"})
 UNCONFIGURED_MODEL_ID = "<Model Not Configured>"
 ApiStyle = Literal["chat_completions", "responses"]
 ThinkingBlockBinding = Literal["auto", "drop_block", "error", "off"]

@@ -8,7 +8,7 @@ generator, recall-context call, buddy reply — without sharing global
 env state.  All HTTP transport, model id, headers, and credentials are
 read from the profile.
 
-Four provider types are supported:
+Five provider types are supported:
 
 - ``anthropic`` — native Anthropic API via Chrys' owned Anthropic wire client.
 - ``openai`` — OpenAI Chat Completions or Responses API via Chrys' owned
@@ -24,8 +24,12 @@ Four provider types are supported:
   Completions endpoint; routes through ``GlmChatCompletionsClient`` so
   ``reasoning_content`` is replayed on every multi-turn request per
   z.ai's preserved-thinking contract — see ``chrys.service.llm.chat_completions``.
+- ``custom`` — a user-configured OpenAI-compatible endpoint (relay service,
+  vLLM, Ollama, OpenRouter, ...).  Chat Completions only, no default or
+  environment address (the profile's Base URL is required), and the output cap
+  is sent as ``max_tokens``; routes through ``CustomChatCompletionsClient``.
 
-All four providers share the same chrys touch surfaces (request
+All five providers share the same chrys touch surfaces (request
 reporting and intermediate text, ``function_invocation`` config, default
 headers) so the engine, executor, approval judge, last-words, recall and
 sub-agents behave identically regardless of provider.  What differs per
@@ -474,6 +478,7 @@ async def create_client(
     spec = PROVIDERS.get(provider)
     if spec is None:
         raise _unknown_provider(provider)
+    _require_configured_base_url(profile, spec)
     # Hundreds to thousands of modules, which the first client of a run imports.
     await import_off_loop(*_SDK_MODULES[spec.sdk])
 
@@ -535,8 +540,26 @@ async def create_client(
 
 def _unknown_provider(provider: str) -> ValueError:
     return ValueError(
-        f"Unknown provider: {provider!r}. Use 'anthropic', 'openai', 'deepseek-openai', 'glm-openai', or 'mock'."
+        f"Unknown provider: {provider!r}. Use 'anthropic', 'openai', 'deepseek-openai', 'glm-openai', "
+        "'custom', or 'mock'."
     )
+
+
+def _require_configured_base_url(profile: ModelProfile, spec: ProviderSpec) -> None:
+    """Reject a provider with no endpoint fallback whose profile names no address.
+
+    ``custom`` declares neither a default base URL nor an environment variable.
+    Without this check the OpenAI SDK silently sends the request to
+    ``https://api.openai.com/v1``, which reads as a provider outage instead of
+    the configuration mistake it is.
+    """
+    if spec.native_sdk or spec.default_base_url or spec.base_url_env:
+        return
+    if not profile.base_url.strip():
+        raise ValueError(
+            f"Model profile {profile.name!r} uses provider {profile.provider!r}, which has no default endpoint; "
+            "set a Base URL on the profile."
+        )
 
 
 async def _build_client_stack(
@@ -611,6 +634,10 @@ def _wire_client_class(provider: str, api_style: str | None) -> type[WireClient]
             from chrys.service.llm.chat_completions import GlmChatCompletionsClient
 
             return GlmChatCompletionsClient
+        case "custom", "chat_completions":
+            from chrys.service.llm.chat_completions import CustomChatCompletionsClient
+
+            return CustomChatCompletionsClient
         case _:
             # A provider with a table entry but no wire client: never build
             # another provider's client for it.

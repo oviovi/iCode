@@ -119,6 +119,17 @@ GLM = ChatCompletionsVariant(
     strict_messages=False,
     reports_prompt_cache_hits=False,
 )
+# A user-supplied OpenAI-compatible endpoint: nothing is known beyond the
+# protocol, so it behaves like OpenAI's variant except for the output-cap
+# spelling.  The legacy ``max_tokens`` is what gateways and local servers
+# (vLLM, Ollama) accept; a service that needs ``max_completion_tokens`` is
+# configured as the OpenAI provider instead.
+CUSTOM = ChatCompletionsVariant(
+    max_output_param=CHAT_COMPLETIONS_TOKEN_LIMIT_PARAMS["custom"],
+    reasoning_with_tools=False,
+    strict_messages=False,
+    reports_prompt_cache_hits=False,
+)
 
 
 class ChatCompletionsClient(WireClient):
@@ -359,6 +370,12 @@ class GlmChatCompletionsClient(ChatCompletionsClient):
     """GLM's Chat Completions endpoint, with preserved thinking."""
 
     VARIANT: ClassVar[ChatCompletionsVariant] = GLM
+
+
+class CustomChatCompletionsClient(ChatCompletionsClient):
+    """A user-configured OpenAI-compatible endpoint (see ``CUSTOM``)."""
+
+    VARIANT: ClassVar[ChatCompletionsVariant] = CUSTOM
 
 
 def _service_error(error: Exception) -> ChatClientException:
