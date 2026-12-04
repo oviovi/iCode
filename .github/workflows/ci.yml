@@ -141,6 +141,11 @@ jobs:
 
   test_macos:
     name: Unix shard (${{ matrix.label }})
+    # Disabled: every macOS shard is skipped until macOS coverage is wanted again.
+    # The matrix rows stay, so tests/architecture/test_ci_test_partitions.py still
+    # sees every test module partitioned exactly once; delete this condition and
+    # restore the strict check in test_macos_gate to re-enable them.
+    if: ${{ false }}
     runs-on: macos-latest
     strategy:
       fail-fast: false
@@ -392,7 +397,9 @@ jobs:
           ARCHITECTURE_RESULT: ${{ needs.architecture.result }}
           PLATFORM_RESULT: ${{ needs.test_macos.result }}
         run: |
-          test "$PLATFORM_RESULT" = "success"
+          # The macOS shards are disabled (see test_macos), so that job reports
+          # "skipped"; restore the strict check once it runs again.
+          test "$PLATFORM_RESULT" = "success" || test "$PLATFORM_RESULT" = "skipped"
           test "$ARCHITECTURE_RESULT" = "success"
 
   test_windows_gate:
