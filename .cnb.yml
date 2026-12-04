@@ -7,3 +7,19 @@
 # as if they were written here.
 include:
   - .cnb/workflows/cd.yml
+
+
+$:
+  vscode:
+    - docker:
+       image: docker.cnb.cool/oviovi/images/ide-go:latest
+        # image: docker.cnb.cool/oviovi/images/ide-go-vsix:1.26
+      runner:
+        cpus: 8
+      services:
+        - vscode
+        - docker
+      stages:
+        - name: 默认运行
+          script: |
+            ls
