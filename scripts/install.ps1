@@ -1,6 +1,6 @@
 # Install or upgrade iCode from its offline package (Windows).
 #
-#   irm https://raw.githubusercontent.com/openJiuwen-ai/iCode/main/scripts/install.ps1 | iex
+#   irm https://raw.githubusercontent.com/oviovi/iCode/main/scripts/install.ps1 | iex
 #   irm https://raw.gitcode.com/openJiuwen/iCode/raw/main/scripts/install.ps1 | iex
 #
 # To choose what it installs, set these first (or pass -Version / -Source when running the file):
@@ -37,7 +37,7 @@
     # Windows PowerShell 5.1 may not offer TLS 1.2, which GitHub and GitCode require.
     [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
 
-    $githubRepo = 'openJiuwen-ai/iCode'
+    $githubRepo = 'oviovi/iCode'
     $gitcodeRepo = 'openJiuwen/iCode'
     $hostNames = @{ github = 'GitHub'; gitcode = 'GitCode' }
 

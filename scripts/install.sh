@@ -1,7 +1,7 @@
 #!/bin/sh
 # Install or upgrade iCode from its offline package (macOS and Linux).
 #
-#   curl -fsSL https://raw.githubusercontent.com/openJiuwen-ai/iCode/main/scripts/install.sh | sh
+#   curl -fsSL https://raw.githubusercontent.com/oviovi/iCode/main/scripts/install.sh | sh
 #   curl -fsSL https://raw.gitcode.com/openJiuwen/iCode/raw/main/scripts/install.sh | sh
 #
 # Options, after `sh -s --` when piped (or as environment variables):
@@ -17,7 +17,7 @@
 main() {
     set -eu
 
-    github_repo="openJiuwen-ai/iCode"
+    github_repo="oviovi/iCode"
     gitcode_repo="openJiuwen/iCode"
     bin_dir="$HOME/.local/bin"
 

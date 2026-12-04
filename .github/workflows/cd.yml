@@ -490,8 +490,8 @@ jobs:
   install-scripts:
     name: Install script (${{ matrix.os }})
     needs: release
-    # The scripts download from openJiuwen-ai/iCode, whose release a fork's run did not make.
-    if: github.repository == 'openJiuwen-ai/iCode' && (inputs.platform || 'all') == 'all'
+    # The scripts download from oviovi/iCode, whose release a fork's run did not make.
+    if: github.repository == 'oviovi/iCode' && (inputs.platform || 'all') == 'all'
     strategy:
       fail-fast: false
       matrix:

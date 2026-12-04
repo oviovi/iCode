@@ -29,7 +29,7 @@ from tests.support.paths import REPO_ROOT
 
 _INSTALL_SH = REPO_ROOT / "scripts" / "install.sh"
 _INSTALL_PS1 = REPO_ROOT / "scripts" / "install.ps1"
-_GITHUB = "https://github.com/openJiuwen-ai/iCode/releases"
+_GITHUB = "https://github.com/oviovi/iCode/releases"
 _GITCODE = "https://gitcode.com/openJiuwen/iCode/releases"
 _GITCODE_API = "https://api.gitcode.com/api/v5/repos/openJiuwen/iCode/releases/latest"
 _GITCODE_PYPROJECT = "https://raw.gitcode.com/openJiuwen/iCode/raw/main/pyproject.toml"
@@ -244,7 +244,7 @@ def test_install_sh_points_at_the_releases_when_no_host_has_that_version(tmp_pat
     assert f"{_GITCODE}/download/v0.29.9/SHA256SUMS.txt" in machine.server.requests()
     assert (
         "Error: could not install iCode 0.29.9. Check that this version is listed at"
-        " https://github.com/openJiuwen-ai/iCode/releases and that you are online."
+        " https://github.com/oviovi/iCode/releases and that you are online."
     ) in result.stderr
 
 
