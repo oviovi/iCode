@@ -40,6 +40,8 @@ def test_workflows_install_the_project_python_from_the_pin() -> None:
 def test_release_builds_take_the_pin_from_one_standalone_release() -> None:
     releases = {
         ".github/workflows/cd.yml": r'^  PYTHON_BUILD_STANDALONE_RELEASE: "(\d{8})"$',
+        # The CNB release pipeline embeds the same distribution for Windows and Linux.
+        ".cnb/workflows/cd.yml": r'^\s+PYTHON_BUILD_STANDALONE_RELEASE: "(\d{8})"$',
         "scripts/build.sh": r"^PYTHON_BUILD_STANDALONE_RELEASE=(\d{8})$",
         "scripts/build.ps1": r'^\$PythonBuildStandaloneRelease = "(\d{8})"$',
     }

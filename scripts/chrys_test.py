@@ -171,7 +171,7 @@ ARCHITECTURE_RULES = (
     TestRule("tests/architecture/test_network_egress.py"),
     TestRule(
         "tests/architecture/test_python_pin.py",
-        (".python-version", ".github/workflows/**", "scripts/build.sh", "scripts/build.ps1"),
+        (".python-version", ".github/workflows/**", ".cnb/workflows/**", "scripts/build.sh", "scripts/build.ps1"),
     ),
     TestRule(
         "tests/architecture/test_project_vocabulary.py",

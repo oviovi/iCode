@@ -1,21 +1,9 @@
-# include:
-#   - .cnb/workflows/.deploy.yml
-#   - .cnb/workflows/.push_deploy.yml
-
-
-#docker.cnb.cool/oviovi/images/ide-go-vsix:1.26
-#docker.cnb.cool/oviovi/images/ide-go:latest
-
-$:
-  vscode:
-    - docker:
-        image: docker.cnb.cool/oviovi/images/ide-go:latest
-      runner:
-        cpus: 16
-      services:
-        - vscode
-        - docker
-      stages:
-        - name: 拉取代码
-          script: |
-            ls
+# CNB pipeline entry point.
+#
+# CNB reads only this file from the repository root; the pipeline itself lives
+# in .cnb/workflows/ and is pulled in through `include` (paths are relative to
+# the repository root). Per-file `include` merges by key, so the pipelines in
+# .cnb/workflows/ can be triggered from `.cnb/web_trigger.yml` buttons exactly
+# as if they were written here.
+include:
+  - .cnb/workflows/cd.yml

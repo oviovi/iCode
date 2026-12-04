@@ -1,0 +1,25 @@
+# Buttons on the repository's branch page.
+#
+# The `event` of each button must be defined in .cnb.yml (here: included from
+# .cnb/workflows/cd.yml), otherwise the button does nothing. Inputs are
+# injected into the pipeline as environment variables under the key name, so
+# `TAG` below is read by the build scripts as $TAG.
+#
+# Only users with write access to the repository can trigger these buttons; no
+# `permissions` block is set because every writer may cut a build.
+branch:
+  - buttons:
+      - name: 构建并发布 Windows + Linux 包
+        groupName: 发版
+        description: 产出 Windows（pip 形态）与 Linux x86_64（offline 形态）包并发布到 Release（${TAG}）
+        event: web_trigger_build_release
+        inputs:
+          # No `default`: a stale default would hand out a version that no
+          # longer matches pyproject.toml. The build fails fast when the tag
+          # and the wheel's version disagree.
+          TAG:
+            name: 版本标签
+            type: input
+            required: true
+            placeholder: v0.38.0
+            description: 必须与 pyproject.toml 的 version 一致，带前导 v，例如 v0.38.0
