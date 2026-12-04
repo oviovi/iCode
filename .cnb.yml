@@ -1,0 +1,21 @@
+# include:
+#   - .cnb/workflows/.deploy.yml
+#   - .cnb/workflows/.push_deploy.yml
+
+
+#docker.cnb.cool/oviovi/images/ide-go-vsix:1.26
+#docker.cnb.cool/oviovi/images/ide-go:latest
+
+$:
+  vscode:
+    - docker:
+        image: docker.cnb.cool/oviovi/images/ide-go:latest
+      runner:
+        cpus: 16
+      services:
+        - vscode
+        - docker
+      stages:
+        - name: 拉取代码
+          script: |
+            ls
