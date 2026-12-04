@@ -107,12 +107,15 @@ jobs:
           # Windows on Arm builds natively on windows-11-arm for the same reason.
           all_targets='[
             {"target":"x86_64-unknown-linux-musl","os":"ubuntu-latest","artifact":"icode-linux-x86_64","platform":"linux"},
-            {"target":"aarch64-unknown-linux-musl","os":"ubuntu-24.04-arm","artifact":"icode-linux-aarch64","platform":"linux","glibc_floor":"2.18"},
-            {"target":"aarch64-apple-darwin","os":"macos-latest","artifact":"icode-macos-aarch64","platform":"macos"},
+            {"target":"aarch64-unknown-linux-musl","os":"ubuntu-24.04-arm","artifact":"icode-linux-aarch64","platform":"linux","glibc_floor":"2.18","disabled":true},
+            {"target":"aarch64-apple-darwin","os":"macos-latest","artifact":"icode-macos-aarch64","platform":"macos","disabled":true},
             {"target":"x86_64-apple-darwin","os":"macos-15-intel","artifact":"icode-macos-x86_64","platform":"macos"},
             {"target":"x86_64-pc-windows-msvc","os":"windows-latest","artifact":"icode-windows-x86_64.exe","platform":"windows"},
-            {"target":"aarch64-pc-windows-msvc","os":"windows-11-arm","artifact":"icode-windows-aarch64.exe","platform":"windows"}
+            {"target":"aarch64-pc-windows-msvc","os":"windows-11-arm","artifact":"icode-windows-aarch64.exe","platform":"windows","disabled":true}
           ]'
+          # Temporarily disabled: the aarch64 legs above build no asset until a row
+          # drops its "disabled" flag. Re-enable one by deleting that flag.
+          all_targets=$(echo "$all_targets" | jq -c '[.[] | select(.disabled != true)]')
           if [ "$platform" = "all" ]; then
             filtered="$all_targets"
           else
@@ -126,7 +129,7 @@ jobs:
             '{"installer":["offline"],"target":$targets,"include":$include}')
           echo "matrix=$matrix" >> "$GITHUB_OUTPUT"
 
-  # ── Build PyApp binaries (6 platforms × 1 flavor = 6 jobs) ──────────
+  # ── Build PyApp binaries (3 platforms × 1 flavor = 3 jobs) ──────────
   build-binaries:
     name: ${{ matrix.artifact }}-${{ matrix.installer }}
     needs: compute-matrix
